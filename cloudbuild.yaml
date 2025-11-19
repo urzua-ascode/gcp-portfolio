@@ -1,0 +1,60 @@
+steps:
+  # -------------------------------------------------------------------------
+  # Paso 1: Construcción de la Imagen del Contenedor
+  # Best Practice: Usar tags con el SHA del commit ($SHORT_SHA) para 
+  # inmutabilidad y trazabilidad exacta de la versión.
+  # -------------------------------------------------------------------------
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'Build Container Image'
+    args: 
+      - 'build'
+      - '-t'
+      - '$_AR_HOSTNAME/$_PROJECT_ID/$_AR_REPO_NAME/$_SERVICE_NAME:$SHORT_SHA'
+      - '.'
+
+  # -------------------------------------------------------------------------
+  # Paso 2: Push a Artifact Registry
+  # Best Practice: Almacenar en Artifact Registry para aprovechar el escaneo
+  # de vulnerabilidades nativo y control de acceso granular.
+  # -------------------------------------------------------------------------
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'Push Image to Artifact Registry'
+    args: 
+      - 'push'
+      - '$_AR_HOSTNAME/$_PROJECT_ID/$_AR_REPO_NAME/$_SERVICE_NAME:$SHORT_SHA'
+
+  # -------------------------------------------------------------------------
+  # Paso 3: Despliegue en Cloud Run
+  # Best Practice: Despliegue gestionado, especificando región y asegurando
+  # que se usa la imagen exacta (digest) que acabamos de subir.
+  # -------------------------------------------------------------------------
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'Deploy to Cloud Run'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - '$_SERVICE_NAME'
+      - '--image'
+      - '$_AR_HOSTNAME/$_PROJECT_ID/$_AR_REPO_NAME/$_SERVICE_NAME:$SHORT_SHA'
+      - '--region'
+      - '$_DEPLOY_REGION'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated' # Omitir si es un servicio interno privado
+
+# -------------------------------------------------------------------------
+# Sustituciones (Variables)
+# Best Practice: Definir valores predeterminados, pero permitir sobreescritura
+# desde el disparador (Trigger) de Cloud Build para reutilizar el archivo
+# en diferentes entornos (dev, staging, prod).
+# -------------------------------------------------------------------------
+substitutions:
+  _AR_HOSTNAME: 'us-central1-docker.pkg.dev' # Host de Artifact Registry
+  _AR_REPO_NAME: 'my-repo-portfolio'         # Nombre del repositorio en AR
+  _SERVICE_NAME: 'my-portfolio-app'          # Nombre del servicio en Cloud Run
+  _DEPLOY_REGION: 'us-central1'              # Región de despliegue
+
+# Configuración de imágenes para caching y rapidez
+images:
+  - '$_AR_HOSTNAME/$_PROJECT_ID/$_AR_REPO_NAME/$_SERVICE_NAME:$SHORT_SHA'
